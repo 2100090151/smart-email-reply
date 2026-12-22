@@ -1,83 +1,76 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/archivo/standard.css";
 import "./styles.css";
 import { api, ApiError, Config, Me } from "./api";
-import { Review } from "./Review";
+import { Landing } from "./Landing";
 import { Knowledge, Settings } from "./Pages";
+import { Review } from "./Review";
+import { applyTheme, Avatar, Icon, Mark, readTheme, UiProvider, useUi } from "./ui";
 
-type Page = "review" | "knowledge" | "settings";
-const PAGES: [Page, string][] = [["review", "Replies"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
+export type Page = "replies" | "knowledge" | "settings";
+const PAGES: [Page, string][] = [["replies", "Replies"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
+
+applyTheme(readTheme());
 
 function App() {
+  const ui = useUi();
   const [config, setConfig] = useState<Config>();
   const [me, setMe] = useState<Me | null>();
-  const [page, setPage] = useState<Page>("review");
-  const [notice, setNotice] = useState(() => new URLSearchParams(location.search).get("error") ?? "");
+  const [page, setPage] = useState<Page>("replies");
+  const [waiting, setWaiting] = useState(0);
 
   const load = useCallback(async () => {
     try {
       setMe(await api<Me>("/api/me"));
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null);
-      else setNotice((e as Error).message);
+      else ui.fail((e as Error).message);
     }
-  }, []);
+  }, [ui]);
 
   useEffect(() => {
+    const problem = new URLSearchParams(location.search).get("error");
+    if (problem) ui.fail(problem);
     history.replaceState(null, "", "/");
-    api<Config>("/api/config").then(setConfig, (e) => setNotice(e.message));
+    api<Config>("/api/config").then(setConfig, (e) => ui.fail(e.message));
     load();
-  }, [load]);
+  }, [load, ui]);
 
-  const bar = notice && (
-    <div className="notice" role="alert"><span>{notice}</span><button className="link" onClick={() => setNotice("")}>Dismiss</button></div>
-  );
-  if (!config || me === undefined) return <>{bar}<p className="loading">Loading…</p></>;
-  if (!me) return <>{bar}<SignIn config={config} onDemo={load} onError={setNotice} /></>;
+  if (!config || me === undefined) return <div className="loading"><Mark /><p>Opening ReplyDesk…</p></div>;
+  if (!me) return <Landing config={config} onDemo={load} />;
 
+  const leave = () => { setMe(null); setPage("replies"); setWaiting(0); };
+  const go = (p: Page) => { setPage(p); load(); };
   const broken = me.mailboxes.filter((m) => m.status === "reconnect");
   return (
     <div className="app">
-      <header>
-        <strong className="brand">ReplyDesk</strong>
+      <aside className="rail">
+        <span className="brand"><Mark />ReplyDesk</span>
         <nav aria-label="Main">
           {PAGES.map(([id, label]) => (
-            <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => { setPage(id); load(); }}>{label}</button>
+            <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>
+              <Icon name={id} /><span>{label}</span>{id === "replies" && waiting > 0 && <b aria-label={`${waiting} to review`}>{waiting}</b>}
+            </button>
           ))}
         </nav>
-        <span className="who">{me.email}</span>
-        <button className="link" onClick={async () => { await api("/auth/logout", "POST"); setMe(null); }}>Sign out</button>
-      </header>
-      {bar}
-      {!me.ai && <div className="notice calm">Drafts for this account are written with simple rules, not AI. Read each one carefully before you send it.</div>}
-      {broken.length > 0 && page !== "settings" && (
-        <div className="notice"><span>{broken.map((m) => m.address).join(", ")} stopped syncing.</span><button className="link" onClick={() => setPage("settings")}>Reconnect</button></div>
-      )}
-      {page === "review" && <Review canRewrite={me.rewrite} hasMailbox={me.mailboxes.length > 0} onError={setNotice} goSettings={() => setPage("settings")} />}
-      {page === "knowledge" && <Knowledge onError={setNotice} />}
-      {page === "settings" && <Settings me={me} config={config} reload={load} onError={setNotice} onDeleted={() => setMe(null)} />}
+        <div className="account">
+          <Avatar name={me.name} />
+          <span><b>{me.name}</b><small>{me.email}</small></span>
+          <button className="iconbtn" aria-label="Sign out" title="Sign out" onClick={async () => { await api("/auth/logout", "POST"); leave(); }}><Icon name="out" /></button>
+        </div>
+      </aside>
+      <div className="stage">
+        {broken.length > 0 && page !== "settings" && (
+          <div className="strip bad"><span>{broken.map((m) => m.address).join(", ")} stopped syncing.</span><button className="link" onClick={() => go("settings")}>Reconnect</button></div>
+        )}
+        {!me.ai && page === "replies" && <div className="strip">Drafts for this account use simple rules, not AI. Read each one carefully before you send it.</div>}
+        {page === "replies" && <Review me={me} go={go} onWaiting={setWaiting} />}
+        {page === "knowledge" && <Knowledge changed={load} />}
+        {page === "settings" && <Settings me={me} config={config} reload={load} onDeleted={leave} />}
+      </div>
     </div>
   );
 }
 
-function SignIn({ config, onDemo, onError }: { config: Config; onDemo: () => void; onError: (m: string) => void }) {
-  return (
-    <main className="signin">
-      <div className="letter">
-        <strong className="brand">ReplyDesk</strong>
-        <h1>Replies drafted from your own documents. Sent when you say so.</h1>
-        <p>Sign in with Google to connect your Gmail. The app reads new unread emails, writes a draft for the ones that need an answer, and waits for your approval.</p>
-        <div className="row">
-          {config.google
-            ? <a className="btn primary" href="/auth/google/start">Continue with Google</a>
-            : <p className="hint">Google sign-in isn't set up yet. The README has the steps.</p>}
-          {config.demo && <button className={config.google ? "btn" : "btn primary"} onClick={() => api("/auth/demo", "POST").then(onDemo, (e) => onError(e.message))}>Try the demo inbox</button>}
-        </div>
-        <p className="hint">{config.microsoft && "You can add Outlook after signing in. "}<a href="/privacy">Privacy policy</a></p>
-      </div>
-    </main>
-  );
-}
-
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<UiProvider><App /></UiProvider>);

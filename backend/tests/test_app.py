@@ -188,6 +188,9 @@ def test_users_are_isolated(fake):
     ea, eb = by_subject(a, "Website price")["id"], by_subject(b, "Website price")["id"]
     assert ea != eb
     assert b.get(f"/api/emails/{ea}").status_code == 404
+    doc = a.get("/api/documents").json()[0]
+    assert doc["passages"] == 1 and "secret margin" in a.get(f"/api/documents/{doc['id']}").json()["text"]
+    assert b.get(f"/api/documents/{doc['id']}").status_code == 404 and a.get("/api/me").json()["documents"] == 1
     assert b.post(f"/api/emails/{ea}/approve", json={"body": "x"}).status_code == 409
     assert b.get("/api/documents").json() == [] and b.get(f"/api/emails/{eb}").json()["sources"] == []
     assert b.delete(f"/api/documents/{a.get('/api/documents').json()[0]['id']}").status_code == 404

@@ -13,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import demo, oauth, privacy, rag, service
 from .config import ROOT, settings
-from .db import Document, Email, Mailbox, Session, User, create_tables
+from .db import Chunk, Document, Email, Mailbox, Session, User, create_tables
 from .security import encrypt
 
 logging.basicConfig(level=logging.INFO)
@@ -144,7 +144,8 @@ def config():
 def me(user: User = Depends(current_user)):
     with Session() as db:
         boxes = db.scalars(select(Mailbox).where(Mailbox.user_id == user.id).order_by(Mailbox.id)).all()
-    return {"email": user.email, "name": user.name, "tone": user.tone, "signature": user.signature, "ai": settings.ai_allowed(user.email), "rewrite": settings.demo_mode or settings.ai_allowed(user.email),
+        documents = db.scalar(select(func.count()).select_from(Document).where(Document.user_id == user.id))
+    return {"documents": documents, "email": user.email, "name": user.name, "tone": user.tone, "signature": user.signature, "ai": settings.ai_allowed(user.email), "rewrite": settings.demo_mode or settings.ai_allowed(user.email),
             "mailboxes": [{"id": b.id, "provider": b.provider, "address": b.address, "status": b.status,
                            "error": b.error, "last_synced_at": b.last_synced_at} for b in boxes]}
 
@@ -286,8 +287,18 @@ def redo(email_id: int, user: User = Depends(current_user)):
 @app.get("/api/documents")
 def documents(user: User = Depends(current_user)):
     with Session() as db:
-        return [{"id": d.id, "title": d.title, "created_at": d.created_at}
-                for d in db.scalars(select(Document).where(Document.user_id == user.id).order_by(Document.id.desc()))]
+        rows = db.execute(select(Document, func.count(Chunk.id)).outerjoin(Chunk, Chunk.document_id == Document.id)
+                          .where(Document.user_id == user.id).group_by(Document.id).order_by(Document.id.desc())).all()
+        return [{"id": d.id, "title": d.title, "created_at": d.created_at, "passages": n} for d, n in rows]
+
+
+@app.get("/api/documents/{doc_id}")
+def read_document(doc_id: int, user: User = Depends(current_user)):
+    with Session() as db:
+        parts = db.scalars(select(Chunk.text).where(Chunk.document_id == doc_id, Chunk.user_id == user.id).order_by(Chunk.id)).all()
+    if not parts:
+        raise HTTPException(404, "Document not found.")
+    return {"text": "\n\n".join(parts)}
 
 
 class NoteIn(BaseModel):

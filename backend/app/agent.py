@@ -66,7 +66,7 @@ def build_graph(brain: Callable[[int], Brain], search: Callable, send: Callable,
         c = brain(s["user_id"]).check(s["email"], s["passages"], s["draft"])
         # One automatic repair, only when there are facts to repair it with.
         fix = c.concerns and s["passages"] and s["redrafts"] < MAX_REDRAFTS
-        note = f"Fact check: {len(c.concerns)} thing(s) to look at" if c.concerns else "Fact check passed"
+        note = f"Fact check: {len(c.concerns)} {'point' if len(c.concerns) == 1 else 'points'} to look at" if c.concerns else "Fact check passed"
         return Command(goto="draft" if fix else "review", update={
             "concerns": c.concerns, "steps": s["steps"] + [note],
             **({"redrafts": s["redrafts"] + 1, "feedback": "\n".join(c.concerns)} if fix else {})})
