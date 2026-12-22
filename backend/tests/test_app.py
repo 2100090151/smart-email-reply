@@ -216,7 +216,7 @@ class ScriptedBrain(brain.DemoBrain):
 
 def test_fact_check_redrafts_once_then_asks_person(monkeypatch):
     b = ScriptedBrain()
-    monkeypatch.setattr(service, "get_brain", lambda: b)
+    monkeypatch.setattr(service, "brain_for", lambda _: b)
     c = demo_client()
     e = c.get(f"/api/emails/{by_subject(c, 'Website cost')['id']}").json()
     assert e["status"] == "needs_review" and e["concerns"] == ["Unsupported discount"]
@@ -224,10 +224,10 @@ def test_fact_check_redrafts_once_then_asks_person(monkeypatch):
 
 
 def test_ai_failure_is_shown_and_retryable(monkeypatch):
-    def boom():
+    def boom(_):
         raise RuntimeError
     with monkeypatch.context() as m:
-        m.setattr(service, "get_brain", boom)
+        m.setattr(service, "brain_for", boom)
         c = demo_client()
     e = by_subject(c, "Website cost")
     assert e["status"] == "failed"
@@ -288,16 +288,52 @@ def test_claude_request_shape(monkeypatch):
                                          "usage": {"input_tokens": 1, "output_tokens": 1}})
     monkeypatch.setattr(service.settings, "llm_model", "anthropic:claude-haiku-5-5")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    brain.get_brain.cache_clear()
-    b = brain.get_brain()
+    brain.get_llm.cache_clear()
+    b = brain.get_llm()
     import anthropic
     b.model.__dict__["_client"] = anthropic.Anthropic(api_key="x", http_client=httpx2.Client(transport=httpx2.MockTransport(reply)))
     mail = {"from_name": "A", "from_addr": "a@x", "subject": "s", "body": "b"}
     assert b.check(mail, [], "d").concerns == []
     assert b.draft(mail, [], {"name": "N", "tone": "", "signature": ""}, "", "") == "Hi"
-    brain.get_brain.cache_clear()
+    brain.get_llm.cache_clear()
     print(json.dumps([{k: v for k, v in s.items() if k not in ("messages", "system")} for s in sent]))
     assert sent[0]["output_config"]["format"]["type"] == "json_schema"
     for s in sent:
         assert s["model"] == "claude-haiku-5-5" and s["output_config"]["effort"] == "low"
         assert "tool_choice" not in s and s.get("temperature") is None
+
+
+def test_privacy_page_names_the_real_ai_provider(monkeypatch):
+    c = TestClient(app)
+    assert "not sent to any AI provider" in c.get("/privacy").text
+    monkeypatch.setattr(service.settings, "llm_model", "anthropic:claude-haiku-5-5")
+    monkeypatch.setattr(service.settings, "contact_email", "a@b.com")
+    text = c.get("/privacy").text
+    assert "Anthropic (Claude)" in text and "mailto:a@b.com" in text and "Limited Use" in text
+
+
+def test_only_listed_accounts_reach_the_ai(fake, monkeypatch):
+    used = []
+
+    class Spy(brain.DemoBrain):
+        def triage(self, email):
+            used.append(email["from_addr"])
+            return super().triage(email)
+    monkeypatch.setattr(brain, "get_llm", lambda: Spy())
+    for k, v in {"llm_model": "google_genai:x", "ai_only_for": "U1@gmail.com, other@x.com", "demo_mode": False}.items():
+        monkeypatch.setattr(service.settings, k, v)
+    owner, stranger = TestClient(app), TestClient(app)
+    fake.sub = "u2"
+    sign_in(stranger)
+    stranger.post("/api/documents/note", json={"title": "P", "text": "Website price is Rs 5 and delivery is 2 weeks"})
+    service.worker.run_once()
+    assert used == [] and stranger.get("/api/me").json()["ai"] is False
+    e = by_subject(stranger, "Website price")
+    assert e["status"] == "needs_review" and not e["grounded"]
+    assert stranger.post(f"/api/emails/{e['id']}/revise", json={"body": "x", "feedback": "y"}).status_code == 400
+    fake.sub = "u1"
+    sign_in(owner)
+    service.worker.run_once()
+    assert len(used) == 1 and owner.get("/api/me").json()["ai"] is True
+    text = owner.get("/privacy").text
+    assert "For most accounts, no AI provider is used" in text and "u1@gmail.com" not in text.lower()

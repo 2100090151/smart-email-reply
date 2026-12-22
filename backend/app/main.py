@@ -5,13 +5,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import demo, oauth, rag, service
+from . import demo, oauth, privacy, rag, service
 from .config import ROOT, settings
 from .db import Document, Email, Mailbox, Session, User, create_tables
 from .security import encrypt
@@ -123,6 +123,11 @@ def logout(request: Request):
 
 # ---------- API ----------
 
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy_page():
+    return privacy.page()
+
+
 @app.get("/health")
 def health():
     # No database query: a pinger calls this often, and a free database must be able to sleep.
@@ -139,7 +144,7 @@ def config():
 def me(user: User = Depends(current_user)):
     with Session() as db:
         boxes = db.scalars(select(Mailbox).where(Mailbox.user_id == user.id).order_by(Mailbox.id)).all()
-    return {"email": user.email, "name": user.name, "tone": user.tone, "signature": user.signature,
+    return {"email": user.email, "name": user.name, "tone": user.tone, "signature": user.signature, "ai": settings.ai_allowed(user.email), "rewrite": settings.demo_mode or settings.ai_allowed(user.email),
             "mailboxes": [{"id": b.id, "provider": b.provider, "address": b.address, "status": b.status,
                            "error": b.error, "last_synced_at": b.last_synced_at} for b in boxes]}
 
@@ -253,6 +258,8 @@ def approve(email_id: int, data: ApproveIn, user: User = Depends(current_user)):
 
 @app.post("/api/emails/{email_id}/revise")
 def revise(email_id: int, data: ReviseIn, user: User = Depends(current_user)):
+    if not (settings.demo_mode or settings.ai_allowed(user.email)):
+        raise HTTPException(400, "Rewriting isn't available for this account. You can edit the reply yourself.")
     if not service.take_allowance(user.id):
         raise HTTPException(429, service.LIMIT_TEXT)
     return _decide(email_id, user, "revise", data.body, data.feedback)

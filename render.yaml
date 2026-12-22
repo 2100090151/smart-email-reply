@@ -15,6 +15,8 @@ services:
       - { key: SECRET_KEY, generateValue: true }
       - { key: DATABASE_URL, sync: false }  # Neon connection string
       - { key: LLM_MODEL, sync: false }
+      - { key: AI_ONLY_FOR, value: "c.c.cwithunknown@gmail.com,deepakyelleti2003@gmail.com" }
+      - { key: CONTACT_EMAIL, value: "deepakyelleti2003@gmail.com" }
       - { key: ANTHROPIC_API_KEY, sync: false }
       - { key: GOOGLE_API_KEY, sync: false }  # only for a Gemini model
       - { key: GOOGLE_CLIENT_ID, sync: false }

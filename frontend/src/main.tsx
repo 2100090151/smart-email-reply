@@ -50,11 +50,11 @@ function App() {
         <button className="link" onClick={async () => { await api("/auth/logout", "POST"); setMe(null); }}>Sign out</button>
       </header>
       {bar}
-      {!config.ai && <div className="notice calm">No AI model is connected, so drafts use simple demo rules. Add LLM_MODEL and its key to .env for real writing.</div>}
+      {!me.ai && <div className="notice calm">Drafts for this account are written with simple rules, not AI. Read each one carefully before you send it.</div>}
       {broken.length > 0 && page !== "settings" && (
         <div className="notice"><span>{broken.map((m) => m.address).join(", ")} stopped syncing.</span><button className="link" onClick={() => setPage("settings")}>Reconnect</button></div>
       )}
-      {page === "review" && <Review hasMailbox={me.mailboxes.length > 0} onError={setNotice} goSettings={() => setPage("settings")} />}
+      {page === "review" && <Review canRewrite={me.rewrite} hasMailbox={me.mailboxes.length > 0} onError={setNotice} goSettings={() => setPage("settings")} />}
       {page === "knowledge" && <Knowledge onError={setNotice} />}
       {page === "settings" && <Settings me={me} config={config} reload={load} onError={setNotice} onDeleted={() => setMe(null)} />}
     </div>
@@ -74,7 +74,7 @@ function SignIn({ config, onDemo, onError }: { config: Config; onDemo: () => voi
             : <p className="hint">Google sign-in isn't set up yet. The README has the steps.</p>}
           {config.demo && <button className={config.google ? "btn" : "btn primary"} onClick={() => api("/auth/demo", "POST").then(onDemo, (e) => onError(e.message))}>Try the demo inbox</button>}
         </div>
-        <p className="hint">You can add Outlook after signing in.</p>
+        <p className="hint">{config.microsoft && "You can add Outlook after signing in. "}<a href="/privacy">Privacy policy</a></p>
       </div>
     </main>
   );

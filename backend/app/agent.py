@@ -35,9 +35,9 @@ class State(TypedDict, total=False):
     outcome: str
 
 
-def build_graph(brain: Callable[[], Brain], search: Callable, send: Callable, checkpointer):
+def build_graph(brain: Callable[[int], Brain], search: Callable, send: Callable, checkpointer):
     def triage(s: State):
-        t = brain().triage(s["email"])
+        t = brain(s["user_id"]).triage(s["email"])
         reply = t.needs_reply or s["forced"]
         return {"category": t.category, "summary": t.summary, "needs_reply": reply, "query": t.search_query,
                 "tried": [], "passages": [], "redrafts": 0, "draft": "", "feedback": "",
@@ -51,7 +51,7 @@ def build_graph(brain: Callable[[], Brain], search: Callable, send: Callable, ch
                 "steps": s["steps"] + [f"Searched your documents for “{s['query']}”: {len(hits)} found"]}
 
     def grade(s: State) -> Command:
-        g = brain().grade(s["email"], s["passages"], s["tried"])
+        g = brain(s["user_id"]).grade(s["email"], s["passages"], s["tried"])
         keep = [p for p in s["passages"] if p["id"] in g.relevant_ids]
         again = not g.enough and g.better_query and g.better_query not in s["tried"] and len(s["tried"]) < MAX_SEARCHES
         note = "Found what's needed" if g.enough else "Not enough yet, trying another search" if again else "Your documents don't fully answer this"
@@ -59,11 +59,11 @@ def build_graph(brain: Callable[[], Brain], search: Callable, send: Callable, ch
                        update={"passages": keep, "steps": s["steps"] + [note], **({"query": g.better_query} if again else {})})
 
     def draft(s: State):
-        text = brain().draft(s["email"], s["passages"], s["style"], s["draft"], s["feedback"])
+        text = brain(s["user_id"]).draft(s["email"], s["passages"], s["style"], s["draft"], s["feedback"])
         return {"draft": text, "steps": s["steps"] + ["Rewrote the draft" if s["draft"] else "Wrote a draft"]}
 
     def check(s: State) -> Command:
-        c = brain().check(s["email"], s["passages"], s["draft"])
+        c = brain(s["user_id"]).check(s["email"], s["passages"], s["draft"])
         # One automatic repair, only when there are facts to repair it with.
         fix = c.concerns and s["passages"] and s["redrafts"] < MAX_REDRAFTS
         note = f"Fact check: {len(c.concerns)} thing(s) to look at" if c.concerns else "Fact check passed"

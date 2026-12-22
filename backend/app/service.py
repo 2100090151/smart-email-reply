@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import oauth, rag
 from .agent import build_graph
-from .brain import get_brain
+from .brain import brain_for
 from .config import settings
 from .db import Email, Mailbox, Session, Usage, User, now
 from .mail import PROVIDERS
@@ -53,7 +53,14 @@ def _send(email_id: int, body: str) -> str:
 
 
 checkpointer = make_checkpointer()
-graph = build_graph(lambda: get_brain(), rag.search, _send, checkpointer)
+
+
+def _brain(user_id: int):
+    with Session() as db:  # looked up on every step, so removing someone's AI access applies at once
+        return brain_for(db.get(User, user_id).email)
+
+
+graph = build_graph(lambda user_id: _brain(user_id), rag.search, _send, checkpointer)
 
 
 def _cfg(email_id: int) -> dict:
@@ -83,7 +90,8 @@ def _save_result(email_id: int) -> None:
         e.category, e.summary, e.steps = v["category"], v["summary"], v["steps"]
         e.draft, e.concerns = v.get("draft", ""), v.get("concerns", [])
         e.sources = [{"title": p["title"], "text": p["text"]} for p in v.get("passages", [])]
-        e.grounded = bool(e.sources) and not e.concerns
+        checked = settings.demo_mode or settings.ai_allowed(db.get(User, e.user_id).email)
+        e.grounded = checked and bool(e.sources) and not e.concerns
         e.error = v.get("send_error", "")
         if outcome == "sent":
             e.sent_at = now()

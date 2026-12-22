@@ -1,7 +1,7 @@
 export type View = "review" | "sent" | "skipped" | "discarded";
 export type Config = { demo: boolean; google: boolean; microsoft: boolean; ai: boolean };
 export type Mailbox = { id: number; provider: "gmail" | "outlook" | "demo"; address: string; status: string; error: string; last_synced_at: string | null };
-export type Me = { email: string; name: string; tone: string; signature: string; mailboxes: Mailbox[] };
+export type Me = { email: string; name: string; tone: string; signature: string; ai: boolean; rewrite: boolean; mailboxes: Mailbox[] };
 export type Row = { id: number; from_name: string; from_addr: string; subject: string; status: string; category: string; summary: string; grounded: boolean; received_at: string };
 export type List = { counts: Record<View, number>; emails: Row[] };
 export type Email = Row & {

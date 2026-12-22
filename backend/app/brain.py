@@ -102,6 +102,8 @@ class DemoBrain:
 
     def draft(self, email, passages, style, previous, feedback):
         if previous:
+            if not settings.demo_mode:
+                return previous
             return f"{previous}\n\n[Demo writer: your change request was \"{feedback}\". Connect an AI model to have it applied.]"
         name = (email["from_name"] or "there").split()[0]
         if passages:
@@ -115,10 +117,13 @@ class DemoBrain:
         return Check(concerns=[] if passages else ["Your documents don't cover this question, so the reply only promises a follow-up."])
 
 
+def brain_for(email: str) -> Brain:
+    """The AI model for users allowed to have it, the rule-based writer for everyone else."""
+    return get_llm() if settings.ai_allowed(email) else DemoBrain()
+
+
 @lru_cache
-def get_brain() -> Brain:
-    if not settings.llm_model:
-        return DemoBrain()
+def get_llm() -> Brain:
     from langchain.chat_models import init_chat_model
     extra = {"reasoning_effort": settings.ai_effort, "max_tokens": 8000} if settings.llm_model.startswith("anthropic:") else {}
     return LLMBrain(init_chat_model(settings.llm_model, timeout=90, max_retries=2, **extra))

@@ -17,9 +17,9 @@ function label(r: Row): [string, string] {
   return [r.category, ""];
 }
 
-type Props = { hasMailbox: boolean; onError: (m: string) => void; goSettings: () => void };
+type Props = { canRewrite: boolean; hasMailbox: boolean; onError: (m: string) => void; goSettings: () => void };
 
-export function Review({ hasMailbox, onError, goSettings }: Props) {
+export function Review({ canRewrite, hasMailbox, onError, goSettings }: Props) {
   const [view, setView] = useState<View>("review");
   const [list, setList] = useState<List>();
   const [openId, setOpenId] = useState<number>();
@@ -70,13 +70,13 @@ export function Review({ hasMailbox, onError, goSettings }: Props) {
         <button className="link refresh" onClick={() => api("/api/sync", "POST").then(load, (e) => onError(e.message))}>Check for new email</button>
       </section>
       {openId
-        ? <Detail key={openId} id={openId} status={list?.emails.find((e) => e.id === openId)?.status} close={() => setOpenId(undefined)} changed={load} onError={onError} />
+        ? <Detail canRewrite={canRewrite} key={openId} id={openId} status={list?.emails.find((e) => e.id === openId)?.status} close={() => setOpenId(undefined)} changed={load} onError={onError} />
         : <section className="detail blank"><p>Choose an email to see its draft.</p></section>}
     </main>
   );
 }
 
-function Detail({ id, status, close, changed, onError }: { id: number; status?: string; close: () => void; changed: () => void; onError: (m: string) => void }) {
+function Detail({ canRewrite, id, status, close, changed, onError }: { canRewrite: boolean; id: number; status?: string; close: () => void; changed: () => void; onError: (m: string) => void }) {
   const [email, setEmail] = useState<Email>();
   const [body, setBody] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -133,10 +133,10 @@ function Detail({ id, status, close, changed, onError }: { id: number; status?: 
                 <button className="btn primary" disabled={!!busy || !body.trim()} onClick={() => act("approve", "approve", { body })}>{busy === "approve" ? "Sending…" : "Approve and send"}</button>
                 <button className="btn" disabled={!!busy} onClick={() => act("discard", "discard")}>Discard</button>
               </div>
-              <form className="revise" onSubmit={(e) => { e.preventDefault(); act("revise", "revise", { body, feedback }); }}>
+              {canRewrite && <form className="revise" onSubmit={(e) => { e.preventDefault(); act("revise", "revise", { body, feedback }); }}>
                 <input aria-label="What should change" placeholder="Ask for a change, e.g. make it shorter" value={feedback} disabled={!!busy} onChange={(e) => setFeedback(e.target.value)} />
                 <button className="btn" disabled={!!busy || !feedback.trim() || !body.trim()}>{busy === "revise" ? "Rewriting…" : "Rewrite"}</button>
-              </form>
+              </form>}
             </>
           ) : <div className="sentbody">{email.draft}</div>}
         </div>
