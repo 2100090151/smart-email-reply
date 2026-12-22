@@ -1,0 +1,23 @@
+# Free setup: Render free web service + Neon free Postgres. See README step 5.
+# For an always-on paid setup, use render-paid.yaml.
+services:
+  - type: web
+    name: replydesk
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - { key: PORT, value: "8000" }
+      - { key: DEMO_MODE, value: "false" }
+      - { key: POLL_SECONDS, value: "1200" }  # every 20 minutes, so the free database can sleep in between
+      - { key: DAILY_DRAFTS_PER_USER, value: "20" }
+      - { key: SECRET_KEY, generateValue: true }
+      - { key: DATABASE_URL, sync: false }  # Neon connection string
+      - { key: LLM_MODEL, sync: false }
+      - { key: ANTHROPIC_API_KEY, sync: false }
+      - { key: GOOGLE_API_KEY, sync: false }  # only for a Gemini model
+      - { key: GOOGLE_CLIENT_ID, sync: false }
+      - { key: GOOGLE_CLIENT_SECRET, sync: false }
+      - { key: MICROSOFT_CLIENT_ID, sync: false }
+      - { key: MICROSOFT_CLIENT_SECRET, sync: false }
